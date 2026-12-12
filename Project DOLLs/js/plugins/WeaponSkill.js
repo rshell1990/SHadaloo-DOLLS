@@ -53,14 +53,21 @@
   //
   // set skill id for attack.
   //
+  // alias Game_Actor's own method (not the base one) so plugins loaded
+  // before this one that wrapped Game_BattlerBase/Game_Actor still layer
+  // correctly instead of being bypassed.
+  //
+  var _Game_Actor_attackSkillId = Game_Actor.prototype.attackSkillId;
   Game_Actor.prototype.attackSkillId = function() {
-    var normalId = Game_BattlerBase.prototype.attackSkillId.call(this);
+    var normalId = _Game_Actor_attackSkillId.call(this);
     if(this.hasNoWeapons()){
       return normalId;
     }
     var weapon = this.weapons()[0];  // at plural weapon, one's first skill.
-    var id = weapon.meta.skill_id;
-    return id ? Number(id) : normalId;
+    if(!weapon || !weapon.meta || weapon.meta.skill_id == null){
+      return normalId;
+    }
+    return Number(weapon.meta.skill_id) || normalId;
   };
 
   //
@@ -68,14 +75,20 @@
   //
   var _Scene_Battle_commandAttack = Scene_Battle.prototype.commandAttack;
   Scene_Battle.prototype.commandAttack = function() {
-    BattleManager.inputtingAction().setAttack();
-    // normal attack weapon (or other single attack weapon)
-    var action = BattleManager.inputtingAction();
-    if(action.needsSelection() && action.isForOpponent()){
+    var actor = BattleManager.actor();
+    var action = actor ? BattleManager.inputtingAction() : null;
+    // decide which skill this command resolves to BEFORE mutating the
+    // pending action, so other plugins never observe a stale setAttack().
+    var skillId = actor ? actor.attackSkillId() : 1;
+    var skill = $dataSkills[skillId];
+    var normalPath = !action || (skill && skill.scope !== 1) ||
+        (action.needsSelection() && action.isForOpponent());
+    if(normalPath){
       _Scene_Battle_commandAttack.call(this);
       return;
     }
-    // special skill weapon
+    // special skill weapon (e.g. ally-targeting heal)
+    action.setSkill(skillId);
     this.onSelectAction();
   };
 

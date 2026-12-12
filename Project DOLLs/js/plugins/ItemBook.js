@@ -75,6 +75,24 @@
 (function() {
 
     var parameters = PluginManager.parameters('ItemBook');
+
+    function getItemBookType(item) {
+        if (DataManager.isItem(item)) {
+            return 0;
+        } else if (DataManager.isWeapon(item)) {
+            return 1;
+        } else if (DataManager.isArmor(item)) {
+            return 2;
+        }
+        return -1;
+    }
+
+    function forEachBookSource(callback, thisArg) {
+        var sources = [[$dataItems, 0], [$dataWeapons, 1], [$dataArmors, 2]];
+        for (var i = 0; i < sources.length; i++) {
+            callback.call(thisArg, sources[i][0], sources[i][1]);
+        }
+    }
     var unknownData = String(parameters['Unknown Data'] || '??????');
     var priceText = String(parameters['Price Text'] || 'Price');
     var equipText = String(parameters['Equip Text'] || 'Equip');
@@ -138,17 +156,12 @@
     };
 
     Game_System.prototype.completeItemBook = function() {
-        var i;
         this.clearItemBook();
-        for (i = 1; i < $dataItems.length; i++) {
-            this._ItemBookFlags[0][i] = true;
-        }
-        for (i = 1; i < $dataWeapons.length; i++) {
-            this._ItemBookFlags[1][i] = true;
-        }
-        for (i = 1; i < $dataArmors.length; i++) {
-            this._ItemBookFlags[2][i] = true;
-        }
+        forEachBookSource(function(data, typeIndex) {
+            for (var i = 1; i < data.length; i++) {
+                this._ItemBookFlags[typeIndex][i] = true;
+            }
+        }, this);
     };
 
     Game_System.prototype.clearItemBook = function() {
@@ -156,38 +169,24 @@
     };
 
     Game_System.prototype.isInItemBook = function(item) {
-        if (this._ItemBookFlags && item) {
-            var typeIndex = -1;
-            if (DataManager.isItem(item)) {
-                typeIndex = 0;
-            } else if (DataManager.isWeapon(item)) {
-                typeIndex = 1;
-            } else if (DataManager.isArmor(item)) {
-                typeIndex = 2;
-            }
+        if (this._ItemBookFlags) {
+            var typeIndex = getItemBookType(item);
             if (typeIndex >= 0) {
                 return !!this._ItemBookFlags[typeIndex][item.id];
-            } else {
-                return false;
             }
-        } else {
-            return false;
         }
+        return false;
     };
 
     var _Game_Party_gainItem = Game_Party.prototype.gainItem;
     Game_Party.prototype.gainItem = function(item, amount, includeEquip) {
         _Game_Party_gainItem.call(this, item, amount, includeEquip);
         if (item && amount > 0) {
-            var type;
-            if (DataManager.isItem(item)) {
-                type = 'item';
-            } else if (DataManager.isWeapon(item)) {
-                type = 'weapon';
-            } else if (DataManager.isArmor(item)) {
-                type = 'armor';
+            var typeIndex = getItemBookType(item);
+            if (typeIndex >= 0) {
+                var type = ['item', 'weapon', 'armor'][typeIndex];
+                $gameSystem.addToItemBook(type, item.id);
             }
-            $gameSystem.addToItemBook(type, item.id);
         }
     };
 
@@ -263,24 +262,15 @@
     Window_ItemBookIndex.prototype.refresh = function() {
         var i, item;
         this._list = [];
-        for (i = 1; i < $dataItems.length; i++) {
-            item = $dataItems[i];
-            if (item.name && item.itypeId === 1 && item.meta.book !== 'no') {
-                this._list.push(item);
+        forEachBookSource(function(data, typeIndex) {
+            for (var i = 1; i < data.length; i++) {
+                item = data[i];
+                if (item.name && (typeIndex !== 0 || item.itypeId === 1) &&
+                        item.meta.book !== 'no') {
+                    this._list.push(item);
+                }
             }
-        }
-        for (i = 1; i < $dataWeapons.length; i++) {
-            item = $dataWeapons[i];
-            if (item.name && item.meta.book !== 'no') {
-                this._list.push(item);
-            }
-        }
-        for (i = 1; i < $dataArmors.length; i++) {
-            item = $dataArmors[i];
-            if (item.name && item.meta.book !== 'no') {
-                this._list.push(item);
-            }
-        }
+        }, this);
         this.createContents();
         this.drawAllItems();
     };
